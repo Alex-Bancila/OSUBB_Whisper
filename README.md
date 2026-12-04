@@ -2,7 +2,7 @@
 
 A web app that writes down an OSUBB meeting in Romanian as it happens, keeps only the text, and hands it over as a text file or a Google Doc.
 
-**Status:** project skeleton only. It builds and shows a placeholder page. No feature is built yet.
+**Status:** the core (Transcript model, .txt Export, speech-engine capture, temporary-key route, database with access rules) is built and unit-tested. The pages are not built yet, and nothing has run against real Soniox, Supabase or Cloudflare accounts. See [the technical notes](docs/stage-1-technical-notes.md#what-exists-in-the-repository).
 
 ## Read first
 
@@ -30,6 +30,19 @@ Requires Node.js 22 or later.
 | `npm run build` | Next.js production build |
 | `npm run preview` | Build for Cloudflare and run it on the local Workers runtime |
 | `npm run deploy` | Build for Cloudflare and deploy |
+| `npx supabase start` | Local Supabase in Docker (API on port 55431, Studio on 55433) |
+| `npx supabase db reset` | Rebuild the local database from the migrations and `supabase/seed.sql` |
+| `npx supabase test db` | Database access tests (pgTAP) |
+
+### First Admin and sign-up rule
+
+Only emails in `allowed_users` can use the app. On a new Supabase project, add the first Admin in the SQL editor:
+
+```sql
+insert into public.allowed_users (email, is_admin) values ('someone@osubb.ro', true);
+```
+
+Then, under Authentication → Hooks, enable the Before User Created hook with the Postgres function `private.hook_before_user_created`, so nobody outside the list can create an account.
 
 Before `npm run preview`, copy `.dev.vars.example` to `.dev.vars`. For local development, copy `.env.example` to `.env.local` and fill it in.
 

@@ -6,17 +6,28 @@ Nothing here has been tested against a real vendor account, because the OSUBB-ow
 
 ## What exists in the repository
 
-A project skeleton only. There is no feature code, database schema, sign-in or speech-engine code.
+The skeleton plus the parts of Stage 1 that need no vendor account (branch `feat/stage-1-core`). No page uses them yet.
 
-| Piece | State |
-|---|---|
-| Next.js 16.5.0 (App Router, TypeScript, Tailwind 4, `src/`) | One placeholder page in Romanian |
-| Cloudflare adapter `@opennextjs/cloudflare` 1.20.19, `wrangler` 4.171.0 | Configured in `wrangler.jsonc` and `open-next.config.ts`; builds and runs locally |
-| `@supabase/supabase-js` 2.120.0 | Installed, not used yet |
-| Supabase CLI 3.5.0 (dev dependency) | `supabase/config.jsonc` generated with defaults; no schema |
-| Vitest 5.1.2 | Configured for `src/**/*.test.{ts,tsx}`; no tests yet |
+| Piece | Where | Tested |
+|---|---|---|
+| Transcript model: paragraphs by speaker, Pause, Gap, Speaker label restart | `src/domain/transcript.ts` | Unit tests |
+| .txt Export in Romanian, Bucharest time | `src/domain/export-txt.ts`, `time.ts` | Unit tests |
+| Soniox configuration with the Glossary, cut to 8,000 characters | `src/speech/soniox/config.ts` | Unit tests |
+| Soniox token mapping | `src/speech/soniox/messages.ts` | Unit tests |
+| Capture layer: outages, resend, Pause, End, stream rotation | `src/speech/meeting-capture.ts`, `stream-rotation.ts` | Unit tests with a fake engine |
+| One Soniox stream through `@soniox/client` 2.6.0 | `src/speech/soniox/session.ts` | **Not run**: needs a Soniox key |
+| Microphone as 16 kHz 16-bit PCM in 100 ms chunks (AudioWorklet) | `src/speech/microphone.ts` | **Not run**: needs a page |
+| `POST /api/soniox-key`: checks the Supabase token and the allow-list, returns a 5-minute Soniox key | `src/app/api/soniox-key/`, `src/server/` | Unit tests; not run against Soniox |
+| Database: allow-list, Meetings, Transcript entries, Glossary, RLS, sign-up hook, keep-alive function | `supabase/schemas/`, one migration | 27 pgTAP tests on local Supabase |
+| Keep-alive: the Worker calls `keep_alive()` every 6 hours | `custom-worker.ts`, `src/server/keep-alive.ts` | Unit tests; cron not run on Cloudflare |
 
-Checks run on Windows 11 with Node 24.13.1:
+Not built yet: the pages (sign-in, Meeting screen, Corrections, Glossary and allow-list screens), saving entries to Supabase while recording, and the Google Doc Export.
+
+**Local Supabase.** `npx supabase start` runs it in Docker on ports 55430–55439 (API 55431, database 55432, Studio 55433), because other local projects on this machine use the default ports. Schema changes go in `supabase/schemas/`, then `npx supabase db schema declarative sync --name <name> --apply` writes the migration. `npx supabase test db` runs the pgTAP tests.
+
+**Memory during an outage.** Held audio is 32 KB a second, about 115 MB an hour, kept in the browser tab's memory. An outage of several hours is therefore possible on a normal laptop, but not unbounded.
+
+Checks of the skeleton, run on Windows 11 with Node 24.13.1 (rerun on the branch on 2026-12-04: lint, typecheck, 49 unit tests, the Cloudflare build and the pgTAP tests pass):
 
 | Command | Result |
 |---|---|
@@ -112,6 +123,8 @@ Source: docs.soniox.com.
 **Five-hour cap.** One stream ends at 300 minutes with error 413 `max_duration_reached`; open a new connection before that. Soniox does not say whether speaker numbers stay the same across two separate streams, so the app must expect Speaker label numbering to restart. **Needs a live test.**
 
 **Outage.** With `enable_reconnect`, the docs say to resend the buffered audio straight away and that the server paces it. Resent audio is processed faster than real time, speakers are kept across the reconnect, and a reconnect may use an expired short-lived key to resume its own stream. No maximum backlog or speed is documented. **Needs a live test** with a long outage.
+
+From reading the `@soniox/client` 2.6.0 source (not the docs): the SDK continues the same stream only while the drop is shorter than the stream's idle timeout (at most 20 s). After that it opens a fresh stream, retries 3 times, and keeps at most 1,000 audio chunks, dropping the oldest. That does not meet decision 21 (hold all audio through an outage), so `MeetingCapture` sits above the SDK: it holds all audio in memory, resends audio that was sent but never finalised, sends the backlog at 3× real time on a fresh stream (the speed is a guess until tested), and records a Speaker label restart for each new stream.
 
 **Other.** The official browser SDK is `@soniox/client`. A file-transcription API exists (`stt-async-v6`, $0.10 an hour against $0.12 an hour for real time) and is the fallback if a long backlog cannot be resent.
 
