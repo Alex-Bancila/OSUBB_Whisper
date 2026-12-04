@@ -1,0 +1,3 @@
+# Copy to .dev.vars (not committed). Read by the local Cloudflare runtime
+# (`npm run preview`) and tells the adapter which Next.js .env files to load.
+NEXTJS_ENV=development
