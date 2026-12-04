@@ -1,7 +1,8 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "meeting-transcription",
-	"main": ".open-next/worker.js",
+	// Wraps the generated .open-next/worker.js and adds the scheduled keep-alive run.
+	"main": "custom-worker.ts",
 	"compatibility_date": "2026-11-01",
 	"compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
 	"assets": {
@@ -14,7 +15,11 @@
 			"binding": "WORKER_SELF_REFERENCE",
 			"service": "meeting-transcription"
 		}
-	]
+	],
+	// Keeps the Supabase Free project awake (decision 24). Times are UTC.
+	"triggers": {
+		"crons": ["0 */6 * * *"]
+	}
 	// Once the subdomain is chosen and osubb.ro is on the OSUBB Cloudflare account:
 	// "routes": [{ "pattern": "<subdomain>.osubb.ro", "custom_domain": true }]
 }
