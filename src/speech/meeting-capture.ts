@@ -35,6 +35,8 @@ type Options = {
   openSession: OpenEngineSession;
   onEntriesChanged: (entries: TranscriptEntry[]) => void;
   onStatus?: (status: CaptureStatus) => void;
+  /** Why the last attempt to open a stream failed, for the status line. */
+  onConnectError?: (error: unknown) => void;
   rotation?: (input: { audioElapsedMs: number; atEndpoint: boolean }) => "continue" | "rotate";
   /** How much faster than real time held audio is sent. Not yet verified against Soniox. */
   backlogSpeed?: number;
@@ -55,6 +57,7 @@ export class MeetingCapture {
   private readonly openSession: OpenEngineSession;
   private readonly onEntriesChanged: (entries: TranscriptEntry[]) => void;
   private readonly onStatus?: (status: CaptureStatus) => void;
+  private readonly onConnectError?: (error: unknown) => void;
   private readonly rotation: NonNullable<Options["rotation"]>;
   private readonly backlogSpeed: number;
   private readonly retryDelaysMs: number[];
@@ -83,6 +86,7 @@ export class MeetingCapture {
     this.openSession = options.openSession;
     this.onEntriesChanged = options.onEntriesChanged;
     this.onStatus = options.onStatus;
+    this.onConnectError = options.onConnectError;
     this.rotation = options.rotation ?? decideRotation;
     this.backlogSpeed = options.backlogSpeed ?? 3;
     this.retryDelaysMs = options.retryDelaysMs ?? [1_000, 2_000, 5_000, 10_000, 30_000];
@@ -160,8 +164,9 @@ export class MeetingCapture {
     let session: EngineSession;
     try {
       session = await this.openSession(this.handlersFor(gen));
-    } catch {
+    } catch (error) {
       if (gen === this.generation && !this.paused && !this.closing) {
+        this.onConnectError?.(error);
         this.setStatus("offline");
         this.scheduleRetry();
       }

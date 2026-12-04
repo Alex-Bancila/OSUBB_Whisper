@@ -46,6 +46,11 @@ describe("formatTranscriptTxt", () => {
     expect(text).toContain("[16:32] Pauză");
   });
 
+  it("calls a Pause under a minute short instead of zero minutes", () => {
+    const entries: TranscriptEntry[] = [{ kind: "pause", id: "1", startedAt: T0, endedAt: T0 + 20_000 }];
+    expect(formatTranscriptTxt({ title: "Test", startedAt: T0, entries })).toContain("Pauză (sub 1 min)");
+  });
+
   it("orders entries by time even if they were stored out of order", () => {
     const entries: TranscriptEntry[] = [
       { kind: "paragraph", id: "b", startedAt: T0 + MIN, endedAt: T0 + MIN, speaker: 1, text: "Al doilea" },

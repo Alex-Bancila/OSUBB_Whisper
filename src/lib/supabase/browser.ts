@@ -7,6 +7,8 @@ import { supabasePublishableKey, supabaseUrl } from "./env";
 let client: SupabaseClient | null = null;
 
 export function browserSupabase(): SupabaseClient {
-  client ??= createClient(supabaseUrl(), supabasePublishableKey());
+  client ??= createClient(supabaseUrl(), supabasePublishableKey(), {
+    auth: { flowType: "pkce", persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+  });
   return client;
 }

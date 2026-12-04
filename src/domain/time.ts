@@ -24,9 +24,10 @@ export function formatDate(at: number, timeZone = MEETING_TIME_ZONE): string {
   return f.format(at);
 }
 
-/** "45 min", "1 h 05 min" */
+/** "sub 1 min", "45 min", "1 h 05 min" */
 export function formatDuration(ms: number): string {
   const totalMinutes = Math.max(0, Math.round(ms / 60_000));
+  if (totalMinutes === 0) return "sub 1 min";
   if (totalMinutes < 60) return `${totalMinutes} min`;
   const hours = Math.floor(totalMinutes / 60);
   const minutes = String(totalMinutes % 60).padStart(2, "0");
