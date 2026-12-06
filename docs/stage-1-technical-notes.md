@@ -23,13 +23,21 @@ The skeleton plus the parts of Stage 1 that need no vendor account (branch `feat
 | Saving while recording: batched upserts, retried, with a copy in `localStorage` until the database has it | `src/meeting/entry-saver.ts`, `rows.ts` | Unit tests; in the browser on local Supabase |
 | Continuing a Meeting: a Gap for the time nothing ran, or staying in an open Pause | `src/meeting/continuation.ts` | Unit tests; in the browser |
 | Pages: sign-in, Meeting list, Meeting screen (Începe, Pauză, Reia, Încheie, status, level meter, silence warning, takeover by another laptop), Corrections, .txt Export, delete, Glossary, Acces | `src/app/`, `src/meeting/use-recorder.ts` | In the browser on local Supabase with the simulated engine |
-| Test mode: simulated microphone and engine (`?test=1`, development only) | `src/speech/simulated.ts` | In the browser |
+| Rehearsal tools, development only: `?test=1` (simulated engine, with buttons that cut the network for 30 s or 2 min) or `?test=soniox` (real engine); both can play an audio file instead of the microphone and switch streams after a few minutes instead of 280 | `src/speech/simulated.ts`, `src/speech/microphone.ts`, `src/app/sedinta/live-meeting.tsx` | Unit tests for an outage and an early stream switch; outage in the browser |
+| Reading long lists in pages of 1,000 rows (the API returns at most 1,000 rows per request), so a long Transcript loads in full | `src/lib/paging.ts`, `src/lib/data.ts` | Unit tests |
+| Unsaved local copies are tied to the person; signing out saves them first, or warns before removing them | `src/meeting/local-copy.ts`, `src/components/app-shell.tsx` | Unit tests; sign-out in the browser |
+| Sign-in errors in the address are shown only as our own fixed messages, never as the address's text | `src/lib/sign-in-errors.ts` | Unit tests; in the browser |
+| CI on GitHub: lint, types, unit tests, both builds, and the database tests on a local Supabase | `.github/workflows/ci.yml` | **Not run yet**: runs on the next push |
 
 All pages are static files that render in the browser; only `/api/soniox-key` runs on the Worker. That keeps the Worker's CPU use low on the free plan.
 
 Checked in the browser on 2026-12-04 against local Supabase: an email not on the allow-list is refused at sign-up; sign-in by email link; creating a Meeting; live text from the simulated engine; Pause; reloading the tab during a Pause and resuming; End; a Correction that survives a reload; adding a Glossary term; adding someone to the allow-list. The real microphone could not be tested there (the preview browser blocks it).
 
-Not built yet: the Google Doc Export and its delete prompt (needs the Google Cloud project), and the long-run rehearsal with recorded audio (work package 7; the simulated engine is a start).
+Not built yet: the Google Doc Export and its delete prompt (needs the Google Cloud project).
+
+**Meeting length.** The app sets no upper limit: a Meeting runs until someone presses Încheie, with a fresh Soniox stream before each 5-hour cap. The limits left are the laptop (the tab must stay open and visible), Soniox's price per hour, and, once built, the size of one Google Doc (to be checked when the Export is built). Whether to add a reminder for a forgotten Meeting is an open question for OSUBB.
+
+**Hidden tab.** A browser runs a hidden tab's timers only about once a second. Held audio after an outage is therefore paced by the clock, not by timer ticks, so it still catches up at three times real time. The simulated microphone does use a timer, so rehearse with the tab visible.
 
 **Local sign-in.** Google sign-in needs the OSUBB Google Cloud project. Until then, development builds show a second sign-in by email link; the email arrives in the local mail viewer (Mailpit, http://127.0.0.1:55434). Production builds do not show it.
 

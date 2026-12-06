@@ -128,26 +128,3 @@ export class EntrySaver {
 function sameEntry(a: TranscriptEntry, b: TranscriptEntry): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
-
-/** A local copy in localStorage, one key per Meeting. */
-export function localEntryStorage(meetingId: string): EntryStorage {
-  const key = `transcriere:nesalvate:${meetingId}`;
-  return {
-    load() {
-      try {
-        const raw = localStorage.getItem(key);
-        return raw ? (JSON.parse(raw) as TranscriptEntry[]) : [];
-      } catch {
-        return [];
-      }
-    },
-    store(entries) {
-      try {
-        if (entries.length === 0) localStorage.removeItem(key);
-        else localStorage.setItem(key, JSON.stringify(entries));
-      } catch {
-        // Storage full or blocked: the database save still goes ahead.
-      }
-    },
-  };
-}

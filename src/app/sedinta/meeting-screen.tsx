@@ -6,7 +6,8 @@ import { useEffect, useState } from "react";
 import { formatClock, formatDate } from "@/domain/time";
 import type { TranscriptEntry } from "@/domain/transcript";
 import { getMeeting, loadEntries, type Meeting } from "@/lib/data";
-import { localEntryStorage } from "@/meeting/entry-saver";
+import { localEntryStorage } from "@/meeting/local-copy";
+import { useViewer } from "@/components/app-shell";
 import { mergeEntries } from "@/meeting/rows";
 import { EndedMeeting } from "./ended-meeting";
 import { LiveMeeting } from "./live-meeting";
@@ -15,6 +16,7 @@ type Loaded = { meeting: Meeting; entries: TranscriptEntry[] };
 
 export function MeetingScreen() {
   const id = useSearchParams().get("id");
+  const { userId } = useViewer();
   const [loaded, setLoaded] = useState<Loaded | null | "missing">(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -27,7 +29,7 @@ export function MeetingScreen() {
       // Text this browser had not saved yet (for example before a crash) is laid over the saved text.
       const entries = mergeEntries(
         await loadEntries(id),
-        localEntryStorage(id).load(),
+        localEntryStorage(userId, id).load(),
       );
       return { meeting, entries };
     })().then(
@@ -37,7 +39,7 @@ export function MeetingScreen() {
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, userId]);
 
   if (!id || loaded === "missing") {
     return (

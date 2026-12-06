@@ -5,6 +5,7 @@ import {
   sortEntries,
   type EntryRow,
 } from "@/meeting/rows";
+import { fetchAllPages } from "./paging";
 import { browserSupabase } from "./supabase/browser";
 
 // Browser-side data access. Row Level Security decides what each call may see
@@ -56,6 +57,14 @@ function check<T>(result: { data: T; error: { message: string } | null }): T {
   return result.data;
 }
 
+function checkRows<T>(result: {
+  data: T[] | null;
+  error: { message: string } | null;
+}): T[] {
+  if (result.error) throw new Error(result.error.message);
+  return result.data ?? [];
+}
+
 const db = () => browserSupabase();
 
 // ---------------------------------------------------------------- access
@@ -83,11 +92,15 @@ export async function accessToken(): Promise<string> {
 // ---------------------------------------------------------------- Meetings
 
 export async function listMeetings(): Promise<Meeting[]> {
-  const rows = check(
-    await db()
-      .from("meetings")
-      .select(MEETING_COLUMNS)
-      .order("started_at", { ascending: false }),
+  const rows = await fetchAllPages(async (from, to) =>
+    checkRows(
+      await db()
+        .from("meetings")
+        .select(MEETING_COLUMNS)
+        .order("started_at", { ascending: false })
+        .order("id")
+        .range(from, to),
+    ),
   );
   return (rows as MeetingRow[]).map(toMeeting);
 }
@@ -148,13 +161,17 @@ export async function deleteMeeting(id: string): Promise<void> {
 export async function loadEntries(
   meetingId: string,
 ): Promise<TranscriptEntry[]> {
-  const rows = check(
-    await db()
-      .from("transcript_entries")
-      .select("id, meeting_id, kind, started_at, ended_at, speaker, text")
-      .eq("meeting_id", meetingId)
-      .order("started_at")
-      .limit(20_000),
+  // A long Meeting has well over 1,000 entries; read them all, in pages.
+  const rows = await fetchAllPages(async (from, to) =>
+    checkRows(
+      await db()
+        .from("transcript_entries")
+        .select("id, meeting_id, kind, started_at, ended_at, speaker, text")
+        .eq("meeting_id", meetingId)
+        .order("started_at")
+        .order("id")
+        .range(from, to),
+    ),
   );
   return sortEntries((rows as EntryRow[]).map(rowToEntry));
 }
@@ -187,12 +204,16 @@ export async function correctParagraph(
 // ---------------------------------------------------------------- Glossary
 
 export async function listGlossary(): Promise<GlossaryTerm[]> {
-  const rows = check(
-    await db()
-      .from("glossary_terms")
-      .select("id, term, note, priority")
-      .order("priority")
-      .order("created_at"),
+  const rows = await fetchAllPages(async (from, to) =>
+    checkRows(
+      await db()
+        .from("glossary_terms")
+        .select("id, term, note, priority")
+        .order("priority")
+        .order("created_at")
+        .order("id")
+        .range(from, to),
+    ),
   );
   return rows as GlossaryTerm[];
 }
@@ -223,11 +244,14 @@ export async function removeGlossaryTerm(id: number): Promise<void> {
 // ---------------------------------------------------------------- allow-list (Admins)
 
 export async function listAllowedUsers(): Promise<AllowedUser[]> {
-  const rows = check(
-    await db()
-      .from("allowed_users")
-      .select("email, is_admin, added_at")
-      .order("email"),
+  const rows = await fetchAllPages(async (from, to) =>
+    checkRows(
+      await db()
+        .from("allowed_users")
+        .select("email, is_admin, added_at")
+        .order("email")
+        .range(from, to),
+    ),
   );
   return (rows as { email: string; is_admin: boolean; added_at: string }[]).map(
     (r) => ({

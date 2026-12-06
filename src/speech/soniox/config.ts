@@ -31,7 +31,10 @@ export const SAMPLE_RATE = 16_000;
 export const CONTEXT_CHAR_BUDGET = 8_000;
 
 const GENERAL_CONTEXT: SonioxContext["general"] = [
-  { key: "domain", value: "Ședință de consiliu a unei organizații studențești" },
+  {
+    key: "domain",
+    value: "Ședință de consiliu a unei organizații studențești",
+  },
   { key: "organization", value: "OSUBB" },
   { key: "languages", value: "română, cu termeni în engleză" },
 ];
@@ -42,7 +45,10 @@ type Input = {
   clientReferenceId?: string;
 };
 
-export function buildSonioxStartMessage({ glossary, clientReferenceId }: Input): {
+export function buildSonioxStartMessage({
+  glossary,
+  clientReferenceId,
+}: Input): {
   message: SonioxStartMessage;
   omittedTerms: string[];
 } {

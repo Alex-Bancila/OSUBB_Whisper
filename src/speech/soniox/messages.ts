@@ -20,7 +20,8 @@ export function parseSonioxMessage(raw: string): SonioxServerMessage {
   let data: Record<string, unknown>;
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null) return { kind: "unknown" };
+    if (typeof parsed !== "object" || parsed === null)
+      return { kind: "unknown" };
     data = parsed as Record<string, unknown>;
   } catch {
     return { kind: "unknown" };
@@ -37,7 +38,11 @@ export function parseSonioxMessage(raw: string): SonioxServerMessage {
   if (data.type === "pong") return { kind: "pong" };
   if (!Array.isArray(data.tokens)) return { kind: "unknown" };
 
-  return { kind: "tokens", tokens: mapSonioxTokens(data.tokens as RawToken[]), finished: data.finished === true };
+  return {
+    kind: "tokens",
+    tokens: mapSonioxTokens(data.tokens as RawToken[]),
+    finished: data.finished === true,
+  };
 }
 
 /** Maps Soniox tokens (raw, or as the SDK delivers them) to engine tokens. */
@@ -50,7 +55,8 @@ export function mapSonioxTokens(raw: readonly RawToken[]): EngineToken[] {
       continue;
     }
     if (text === "<fin>") continue;
-    const speaker = t.speaker === undefined || t.speaker === null ? null : Number(t.speaker);
+    const speaker =
+      t.speaker === undefined || t.speaker === null ? null : Number(t.speaker);
     tokens.push({
       kind: "word",
       text,

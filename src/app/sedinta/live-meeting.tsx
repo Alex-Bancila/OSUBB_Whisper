@@ -1,12 +1,18 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { formatDuration } from "@/domain/time";
 import type { TranscriptEntry } from "@/domain/transcript";
+import { useViewer } from "@/components/app-shell";
 import { claimMeeting, type Meeting } from "@/lib/data";
 import { deviceId } from "@/meeting/device-id";
-import { useRecorder, type RecorderState } from "@/meeting/use-recorder";
+import {
+  useRecorder,
+  type RecorderState,
+  type TestSettings,
+} from "@/meeting/use-recorder";
+import { SimulatedNetwork } from "@/speech/simulated";
 import { TranscriptView } from "./transcript-view";
 
 const SILENCE_WARNING_MS = 60_000;
@@ -20,13 +26,36 @@ export function LiveMeeting({
   initialEntries: TranscriptEntry[];
   onEnded: () => void;
 }) {
-  // ?test=1 in development: simulated microphone and engine.
+  // Rehearsal tools, development only: ?test=1 uses a simulated engine,
+  // ?test=soniox the real one; both can play an audio file and switch streams early.
   const testParam = useSearchParams().get("test");
-  const simulated = process.env.NODE_ENV !== "production" && testParam === "1";
+  const testMode =
+    process.env.NODE_ENV !== "production" &&
+    (testParam === "1" || testParam === "soniox")
+      ? testParam
+      : null;
+  const { userId } = useViewer();
+  const [network] = useState(() => new SimulatedNetwork());
+  const [audioFile, setAudioFile] = useState<File | null>(null);
+  const [rotateMinutes, setRotateMinutes] = useState("");
+  const test = useMemo<TestSettings | undefined>(
+    () =>
+      testMode
+        ? {
+            network: testMode === "1" ? network : undefined,
+            audioFile: audioFile ?? undefined,
+            rotateAfterMs:
+              Number(rotateMinutes) > 0
+                ? Number(rotateMinutes) * 60_000
+                : undefined,
+          }
+        : undefined,
+    [testMode, network, audioFile, rotateMinutes],
+  );
   const { state, start, pause, resume, end } = useRecorder(
     meeting,
     initialEntries,
-    { simulated },
+    { userId, test },
   );
   const [confirmingEnd, setConfirmingEnd] = useState(false);
   const [runningElsewhere, setRunningElsewhere] = useState(
@@ -74,9 +103,21 @@ export function LiveMeeting({
   return (
     <div className="flex flex-col gap-4">
       <div className="sticky top-0 z-10 flex flex-col gap-3 border-b border-zinc-200 bg-[var(--background)] py-3 dark:border-zinc-800">
-        {simulated && (
+        {testMode && (
+          <TestPanel
+            mode={testMode}
+            running={state.phase !== "idle"}
+            network={network}
+            audioFile={audioFile}
+            onAudioFile={setAudioFile}
+            rotateMinutes={rotateMinutes}
+            onRotateMinutes={setRotateMinutes}
+          />
+        )}
+        {state.inputEnded && (
           <Notice tone="warn">
-            Mod de test: microfon și motor de transcriere simulate.
+            Fișierul audio s-a terminat. Apasă „Încheie” când textul este
+            complet.
           </Notice>
         )}
         <StatusLine state={state} />
@@ -171,7 +212,7 @@ function StatusLine({ state }: { state: RecorderState }) {
   else if (status === "listening") [text, tone] = ["Ascultă.", "ok"];
   else if (status === "offline")
     [text, tone] = [
-      `Fără conexiune la motorul de transcriere. Sunetul se păstrează în memorie (${formatDuration(state.heldAudioMs)}).`,
+      `Fără conexiune la motorul de transcriere. Sunetul se păstrează în memorie (${formatHeld(state.heldAudioMs)}).`,
       "warn",
     ];
   else [text, tone] = ["Se conectează…", "warn"];
@@ -211,6 +252,11 @@ function StatusLine({ state }: { state: RecorderState }) {
   );
 }
 
+/** Held audio in seconds while short, then in minutes. */
+function formatHeld(ms: number): string {
+  return ms < 60_000 ? `${Math.round(ms / 1000)} s` : formatDuration(ms);
+}
+
 function LevelMeter({ level }: { level: number }) {
   return (
     <span
@@ -224,6 +270,89 @@ function LevelMeter({ level }: { level: number }) {
         }}
       />
     </span>
+  );
+}
+
+function TestPanel({
+  mode,
+  running,
+  network,
+  audioFile,
+  onAudioFile,
+  rotateMinutes,
+  onRotateMinutes,
+}: {
+  mode: "1" | "soniox";
+  running: boolean;
+  network: SimulatedNetwork;
+  audioFile: File | null;
+  onAudioFile: (file: File | null) => void;
+  rotateMinutes: string;
+  onRotateMinutes: (value: string) => void;
+}) {
+  const [cutUntil, setCutUntil] = useState(0);
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    if (cutUntil === 0) return;
+    const timer = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(timer);
+  }, [cutUntil]);
+  const cut = (ms: number) => {
+    network.cut(ms);
+    setCutUntil(Date.now() + ms);
+    setNow(Date.now());
+  };
+  const secondsLeft = Math.max(0, Math.ceil((cutUntil - now) / 1000));
+
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-dashed border-amber-500 px-3 py-2 text-sm">
+      <p className="font-medium">
+        Mod de test (
+        {mode === "1" ? "motor de transcriere simulat" : "Soniox real"}). Doar
+        în dezvoltare.
+      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2">
+          Fișier audio în loc de microfon:
+          <input
+            type="file"
+            accept="audio/*"
+            disabled={running}
+            onChange={(e) => onAudioFile(e.target.files?.[0] ?? null)}
+          />
+        </label>
+        {audioFile && (
+          <span className="text-zinc-600 dark:text-zinc-400">
+            {audioFile.name}
+          </span>
+        )}
+        <label className="flex items-center gap-2">
+          Flux nou după
+          <input
+            className="input w-20"
+            type="number"
+            min={1}
+            disabled={running}
+            placeholder="280"
+            value={rotateMinutes}
+            onChange={(e) => onRotateMinutes(e.target.value)}
+          />
+          min
+        </label>
+        {mode === "1" && running && (
+          <span className="flex items-center gap-2">
+            Rețea:
+            <button className="btn" onClick={() => cut(30_000)}>
+              Taie 30 s
+            </button>
+            <button className="btn" onClick={() => cut(120_000)}>
+              Taie 2 min
+            </button>
+            {secondsLeft > 0 && <span>revine în {secondsLeft} s</span>}
+          </span>
+        )}
+      </div>
+    </div>
   );
 }
 

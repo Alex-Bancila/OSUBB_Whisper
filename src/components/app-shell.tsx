@@ -10,7 +10,9 @@ import {
   type ReactNode,
 } from "react";
 import { browser } from "react-dom";
-import { myAccess } from "@/lib/data";
+import { myAccess, saveEntries } from "@/lib/data";
+import { signInErrorMessage } from "@/lib/sign-in-errors";
+import { removeLocalCopies, saveLocalCopies } from "@/meeting/local-copy";
 import { browserSupabase } from "@/lib/supabase/browser";
 
 // Every page renders in the browser: the session lives there (no proxy.ts on
@@ -150,18 +152,36 @@ function Header({ viewer }: { viewer: Viewer }) {
         <span className="ml-auto text-zinc-600 dark:text-zinc-400">
           {viewer.email}
         </span>
-        <SignOutButton />
+        <SignOutButton userId={viewer.userId} />
       </nav>
     </header>
   );
 }
 
-function SignOutButton() {
+function SignOutButton({ userId }: { userId?: string }) {
+  const [busy, setBusy] = useState(false);
+  const signOut = async () => {
+    setBusy(true);
+    // Text not yet saved stays in this browser until saved; save it now, or
+    // let the person decide before it is removed from a shared laptop.
+    if (userId) {
+      const left = await saveLocalCopies(userId, saveEntries);
+      if (
+        left > 0 &&
+        !confirm(
+          `${left} paragrafe nu au putut fi salvate în baza de date (fără conexiune?). Dacă te deconectezi acum, sunt șterse din acest browser și se pierd. Te deconectezi oricum?`,
+        )
+      ) {
+        setBusy(false);
+        return;
+      }
+      removeLocalCopies(userId);
+    }
+    await browserSupabase().auth.signOut();
+    setBusy(false);
+  };
   return (
-    <button
-      className="link"
-      onClick={() => void browserSupabase().auth.signOut()}
-    >
+    <button className="link" disabled={busy} onClick={() => void signOut()}>
       Deconectare
     </button>
   );
@@ -234,13 +254,18 @@ function SignIn({ error }: { error: string | null }) {
   );
 }
 
-/** Errors Supabase puts in the address after a refused sign-in (for example, not on the allow-list). */
 function readUrlError(): string | null {
-  const params = new URLSearchParams(location.hash.slice(1) || location.search);
-  const description = params.get("error_description");
-  if (!description) return null;
-  history.replaceState(null, "", location.pathname);
-  return description.replace(/\+/g, " ");
+  const hash = new URLSearchParams(location.hash.slice(1));
+  const query = new URLSearchParams(location.search);
+  const message = signInErrorMessage(
+    hash.has("error") || hash.has("error_code") ? hash : query,
+  );
+  if (message === null) return null;
+  for (const name of ["error", "error_code", "error_description"])
+    query.delete(name);
+  const rest = query.toString();
+  history.replaceState(null, "", location.pathname + (rest ? `?${rest}` : ""));
+  return message;
 }
 
 export function Centered({ children }: { children: ReactNode }) {

@@ -1,6 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LiveTranscript, type EngineToken, type TranscriptEntry } from "@/domain/transcript";
-import { BYTES_PER_MS, MeetingCapture, type EngineSession, type EngineSessionHandlers } from "./meeting-capture";
+import {
+  LiveTranscript,
+  type EngineToken,
+  type TranscriptEntry,
+} from "@/domain/transcript";
+import {
+  BYTES_PER_MS,
+  MeetingCapture,
+  type EngineSession,
+  type EngineSessionHandlers,
+} from "./meeting-capture";
 
 const T0 = Date.UTC(2026, 11, 4, 12, 32, 0);
 
@@ -31,17 +40,26 @@ class FakeSession implements EngineSession {
   }
 }
 
-function word(text: string, startMs: number, endMs: number, speaker = 1): EngineToken {
+function word(
+  text: string,
+  startMs: number,
+  endMs: number,
+  speaker = 1,
+): EngineToken {
   return { kind: "word", text, startMs, endMs, isFinal: true, speaker };
 }
 
-function setup(options: { failOpens?: number; rotation?: MeetingCaptureRotation } = {}) {
+function setup(
+  options: { failOpens?: number; rotation?: MeetingCaptureRotation } = {},
+) {
   let ids = 0;
   const transcript = new LiveTranscript({ newId: () => `e${++ids}` });
   const sessions: FakeSession[] = [];
   const changes: TranscriptEntry[] = [];
   const statuses: string[] = [];
   let failures = options.failOpens ?? 0;
+  // The drain paces itself by this clock; each sleep moves it on.
+  let clock = T0;
   const capture = new MeetingCapture({
     transcript,
     openSession: async (handlers) => {
@@ -55,13 +73,18 @@ function setup(options: { failOpens?: number; rotation?: MeetingCaptureRotation 
     },
     onEntriesChanged: (entries) => changes.push(...entries),
     onStatus: (s) => statuses.push(s),
-    sleep: async () => {},
+    sleep: async (ms) => {
+      clock += ms;
+    },
+    now: () => clock,
     retryDelaysMs: [1000, 2000],
     rotation: options.rotation,
   });
   return { capture, transcript, sessions, changes, statuses };
 }
-type MeetingCaptureRotation = ConstructorParameters<typeof MeetingCapture>[0]["rotation"];
+type MeetingCaptureRotation = ConstructorParameters<
+  typeof MeetingCapture
+>[0]["rotation"];
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -87,7 +110,11 @@ describe("MeetingCapture", () => {
     await vi.runAllTimersAsync();
     sessions[0].tokens([word("Bună", 1000, 1400)]);
 
-    expect(transcript.entries[0]).toMatchObject({ startedAt: T0 + 1000, endedAt: T0 + 1400, text: "Bună" });
+    expect(transcript.entries[0]).toMatchObject({
+      startedAt: T0 + 1000,
+      endedAt: T0 + 1400,
+      text: "Bună",
+    });
   });
 
   it("holds all audio while offline, then resends everything after the last final word on a new stream", async () => {
@@ -110,8 +137,15 @@ describe("MeetingCapture", () => {
     expect(statuses.slice(-2)).toEqual(["offline", "listening"]);
 
     sessions[1].tokens([word("Nu", 500, 900)]);
-    expect(transcript.entries.map((e) => e.kind)).toEqual(["paragraph", "speakerLabelsRestart", "paragraph"]);
-    expect(transcript.entries[2]).toMatchObject({ text: "Nu", startedAt: T0 + 1000 + 500 });
+    expect(transcript.entries.map((e) => e.kind)).toEqual([
+      "paragraph",
+      "speakerLabelsRestart",
+      "paragraph",
+    ]);
+    expect(transcript.entries[2]).toMatchObject({
+      text: "Nu",
+      startedAt: T0 + 1000 + 500,
+    });
   });
 
   it("keeps retrying with backoff while the engine cannot be reached", async () => {
@@ -152,7 +186,11 @@ describe("MeetingCapture", () => {
     expect(sessions).toHaveLength(1);
     expect(sessions[0].sent.map(tagOf)).toEqual([1]);
     expect(capture.status).toBe("paused");
-    expect(transcript.entries.at(-1)).toMatchObject({ kind: "pause", startedAt: T0 + 1000, endedAt: null });
+    expect(transcript.entries.at(-1)).toMatchObject({
+      kind: "pause",
+      startedAt: T0 + 1000,
+      endedAt: null,
+    });
   });
 
   it("on resume, closes the Pause and opens a new stream", async () => {
@@ -167,7 +205,9 @@ describe("MeetingCapture", () => {
     await vi.runAllTimersAsync();
 
     expect(sessions[1].sent.map(tagOf)).toEqual([2]);
-    expect(transcript.entries.find((e) => e.kind === "pause")).toMatchObject({ endedAt: T0 + 60_000 });
+    expect(transcript.entries.find((e) => e.kind === "pause")).toMatchObject({
+      endedAt: T0 + 60_000,
+    });
   });
 
   it("switches to a new stream when the rotation rule says so, without losing audio", async () => {
@@ -203,6 +243,43 @@ describe("MeetingCapture", () => {
 
     expect(capture.status).toBe("ended");
     expect(sessions).toHaveLength(1);
-    expect(transcript.entries.at(-1)).toMatchObject({ kind: "gap", startedAt: T0 + 1000, endedAt: T0 + 2000 });
+    expect(transcript.entries.at(-1)).toMatchObject({
+      kind: "gap",
+      startedAt: T0 + 1000,
+      endedAt: T0 + 2000,
+    });
+  });
+});
+
+describe("MeetingCapture in a hidden tab", () => {
+  it("still sends held audio faster than real time when timers fire only once a second", async () => {
+    let clock = T0;
+    let sleeps = 0;
+    const sent: ArrayBuffer[] = [];
+    let ids = 0;
+    const capture = new MeetingCapture({
+      transcript: new LiveTranscript({ newId: () => `e${++ids}` }),
+      openSession: async () => ({
+        sendAudio: (c) => void sent.push(c),
+        finish: async () => {},
+        close: () => {},
+      }),
+      onEntriesChanged: () => {},
+      backlogSpeed: 3,
+      // A background tab: every timer, however short, takes a second.
+      sleep: async () => {
+        sleeps++;
+        clock += 1_000;
+      },
+      now: () => clock,
+    });
+    // One minute of audio held before the stream opens.
+    for (let i = 0; i < 600; i++) capture.pushAudio(pcm(100, 0), T0 + i * 100);
+    capture.start();
+    await vi.runAllTimersAsync();
+
+    expect(sent).toHaveLength(600);
+    // 60 s at three times real time is about 20 s, not one second per chunk.
+    expect(sleeps).toBeLessThanOrEqual(21);
   });
 });

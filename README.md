@@ -49,7 +49,7 @@ Then, under Authentication → Hooks, enable the Before User Created hook with t
 1. `npx supabase start`, then copy its API URL and publishable key into `.env.local` (see `.env.example`).
 2. `npm run dev` and open http://localhost:3000.
 3. Sign in with the development-only email link as `admin@example.org` (the seed makes it an Admin). The email arrives in Mailpit at http://127.0.0.1:55434.
-4. Add `&test=1` to a Meeting's address to use a simulated microphone and speech engine instead of the real ones.
+4. Add `&test=1` to a Meeting's address to use a simulated microphone and speech engine. The test panel can cut the simulated network, switch streams after a few minutes, or play an audio file instead of the microphone. `&test=soniox` keeps the real engine (it needs `SONIOX_API_KEY` in `.env.local`) with the same panel.
 
 Before `npm run preview`, copy `.dev.vars.example` to `.dev.vars`. For local development, copy `.env.example` to `.env.local` and fill it in.
 

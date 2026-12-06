@@ -11,17 +11,23 @@ import {
   saveEntries,
   type Meeting,
 } from "@/lib/data";
-import { startMicrophone, type MicrophoneCapture } from "@/speech/microphone";
+import {
+  startAudioFile,
+  startMicrophone,
+  type MicrophoneCapture,
+} from "@/speech/microphone";
 import { MeetingCapture, type CaptureStatus } from "@/speech/meeting-capture";
 import { buildSonioxStartMessage } from "@/speech/soniox/config";
 import { sonioxSessionOpener } from "@/speech/soniox/session";
 import {
-  openSimulatedSession,
   startSimulatedMicrophone,
+  type SimulatedNetwork,
 } from "@/speech/simulated";
+import { rotationAfter } from "@/speech/stream-rotation";
 import { continueTranscript } from "./continuation";
 import { deviceId } from "./device-id";
-import { EntrySaver, localEntryStorage, type SaveState } from "./entry-saver";
+import { EntrySaver, type SaveState } from "./entry-saver";
+import { localEntryStorage } from "./local-copy";
 
 // Runs a Meeting on this laptop: microphone → speech engine → Transcript →
 // database. Audio stays in memory (ADR 0001).
@@ -40,16 +46,27 @@ export type RecorderState = {
   level: number;
   silentForMs: number;
   problem: string | null;
+  /** The audio file used in place of the microphone has played to its end. */
+  inputEnded: boolean;
+};
+
+/** Development-only rehearsal settings. */
+export type TestSettings = {
+  /** Use the simulated engine on this network instead of Soniox. */
+  network?: SimulatedNetwork;
+  /** Play this file instead of the microphone (works with Soniox too). */
+  audioFile?: File;
+  /** Open a fresh stream after this much audio instead of after 280 minutes. */
+  rotateAfterMs?: number;
 };
 
 const SILENCE_LEVEL = 0.02;
 const TAKEOVER_CHECK_MS = 30_000;
 
-/** `simulated` swaps the microphone and the engine for stand-ins (development only). */
 export function useRecorder(
   meeting: Meeting,
   initialEntries: TranscriptEntry[],
-  { simulated = false } = {},
+  { userId, test }: { userId: string; test?: TestSettings },
 ) {
   const [state, setState] = useState<RecorderState>(() => ({
     phase: "idle",
@@ -62,6 +79,7 @@ export function useRecorder(
     level: 0,
     silentForMs: 0,
     problem: null,
+    inputEnded: false,
   }));
 
   const capture = useRef<MeetingCapture | null>(null);
@@ -84,12 +102,12 @@ export function useRecorder(
   useEffect(() => {
     const s = new EntrySaver({
       save: (entries) => saveEntries(meeting.id, entries),
-      storage: localEntryStorage(meeting.id),
+      storage: localEntryStorage(userId, meeting.id),
       onState: (saveState, unsaved) => patch({ saveState, unsaved }),
     });
     saver.current = s;
     return () => s.stop();
-  }, [meeting.id, patch]);
+  }, [meeting.id, userId, patch]);
 
   const refresh = useCallback(() => {
     const c = capture.current;
@@ -111,11 +129,10 @@ export function useRecorder(
   }, []);
 
   const openMicrophone = useCallback(async () => {
-    mic.current = await (
-      simulated ? startSimulatedMicrophone : startMicrophone
-    )({
-      onChunk: (chunk, at) => capture.current?.pushAudio(chunk, at),
-      onLevel: (level) => {
+    const handlers = {
+      onChunk: (chunk: ArrayBuffer, at: number) =>
+        capture.current?.pushAudio(chunk, at),
+      onLevel: (level: number) => {
         const now = Date.now();
         if (level >= SILENCE_LEVEL) lastSoundAt.current = now;
         patch({
@@ -124,8 +141,19 @@ export function useRecorder(
           heldAudioMs: capture.current?.heldAudioMs ?? 0,
         });
       },
-    });
-  }, [patch, simulated]);
+    };
+    if (test?.audioFile) {
+      mic.current = await startAudioFile({
+        file: test.audioFile,
+        onEnded: () => patch({ inputEnded: true }),
+        ...handlers,
+      });
+    } else if (test?.network) {
+      mic.current = startSimulatedMicrophone(handlers);
+    } else {
+      mic.current = await startMicrophone(handlers);
+    }
+  }, [patch, test]);
 
   const closeMicrophone = useCallback(async () => {
     const m = mic.current;
@@ -155,8 +183,8 @@ export function useRecorder(
       const resumed = transcript.isPaused ? transcript.resume(now) : [];
       saver.current?.put([...added, ...resumed]);
 
-      const open = simulated
-        ? openSimulatedSession
+      const open = test?.network
+        ? test.network.opener()
         : sonioxSessionOpener({
             getTemporaryKey: () => fetchTemporaryKey(),
             getConfig: () =>
@@ -185,9 +213,14 @@ export function useRecorder(
         onStatus: (status) => {
           patch({ status });
           if (status === "listening") patch({ problem: null });
+          // A lost stream drops its provisional words; show that at once.
+          refresh();
         },
         onConnectError: (error) =>
           patch({ problem: describeConnectError(error) }),
+        rotation: test?.rotateAfterMs
+          ? rotationAfter(test.rotateAfterMs, test.rotateAfterMs + 30_000)
+          : undefined,
       });
       capture.current = c;
       refresh();
@@ -205,7 +238,7 @@ export function useRecorder(
   }, [
     meeting.id,
     state.entries,
-    simulated,
+    test,
     patch,
     refresh,
     openMicrophone,

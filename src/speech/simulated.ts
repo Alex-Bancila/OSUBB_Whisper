@@ -1,10 +1,18 @@
 import type { EngineToken } from "@/domain/transcript";
-import type { OpenEngineSession } from "./meeting-capture";
+import type {
+  EngineSessionHandlers,
+  OpenEngineSession,
+} from "./meeting-capture";
 import type { MicrophoneCapture } from "./microphone";
 
 // Development-only stand-ins for the microphone and the speech engine, so the
 // Meeting screen can be exercised without a microphone or a Soniox key
 // (open the Meeting with ?test=1 in development).
+//
+// The simulated engine "hears" one word per 250 ms of audio it receives, so
+// audio held during an outage turns into text once it is sent, as with Soniox.
+
+const WORD_MS = 250;
 
 const SCRIPT: { speaker: number; text: string }[] = [
   {
@@ -26,6 +34,14 @@ const SCRIPT: { speaker: number; text: string }[] = [
   },
 ];
 
+const WORDS = SCRIPT.flatMap(({ speaker, text }) =>
+  text.split(" ").map((w, i, all) => ({
+    speaker,
+    text: (i === 0 ? "" : " ") + w,
+    last: i === all.length - 1,
+  })),
+);
+
 /** Silence in 100 ms chunks, as the real microphone would deliver them. */
 export function startSimulatedMicrophone({
   onChunk,
@@ -45,60 +61,77 @@ export function startSimulatedMicrophone({
   };
 }
 
-/** An engine that "hears" a fixed script, one word every 250 ms, from the start of each stream. */
-export const openSimulatedSession: OpenEngineSession = async (handlers) => {
-  const words = SCRIPT.flatMap(({ speaker, text }) =>
-    text
-      .split(" ")
-      .map((w, i, all) => ({
-        speaker,
-        text: (i === 0 ? "" : " ") + w,
-        last: i === all.length - 1,
-      })),
-  );
-  let sentMs = 0;
-  let index = 0;
-  let closed = false;
+/** A simulated network: cut it to rehearse an outage. */
+export class SimulatedNetwork {
+  private downUntil = 0;
+  private readonly live = new Set<EngineSessionHandlers>();
 
-  const timer = setInterval(() => {
-    if (closed) return;
-    const w = words[index % words.length];
-    const startMs = sentMs - 250 > 0 ? sentMs - 250 : 0;
-    const next = words[(index + 1) % words.length];
-    const tokens: EngineToken[] = [
-      {
-        kind: "word",
-        text: w.text,
-        startMs,
-        endMs: startMs + 200,
-        isFinal: true,
-        speaker: w.speaker,
-      },
-      {
-        kind: "word",
-        text: next.text,
-        startMs: startMs + 250,
-        endMs: startMs + 450,
-        isFinal: false,
-        speaker: next.speaker,
-      },
-    ];
-    if (w.last) tokens.push({ kind: "endpoint" });
-    index++;
-    handlers.onTokens(tokens);
-  }, 250);
+  get isDown(): boolean {
+    return Date.now() < this.downUntil;
+  }
 
-  return {
-    sendAudio(chunk) {
-      sentMs += chunk.byteLength / 32;
-    },
-    async finish() {
-      closed = true;
-      clearInterval(timer);
-    },
-    close() {
-      closed = true;
-      clearInterval(timer);
-    },
-  };
-};
+  /** Drops every open stream and refuses new ones for `ms`. */
+  cut(ms: number): void {
+    this.downUntil = Date.now() + ms;
+    for (const handlers of [...this.live])
+      handlers.onLost(new Error("simulated outage"));
+    this.live.clear();
+  }
+
+  opener(): OpenEngineSession {
+    return async (handlers) => {
+      if (this.isDown) throw new Error("simulated outage");
+      this.live.add(handlers);
+      let receivedMs = 0;
+      let wordIndex = 0;
+      let open = true;
+
+      const emit = () => {
+        if (!open) return;
+        const tokens: EngineToken[] = [];
+        while ((wordIndex + 1) * WORD_MS <= receivedMs) {
+          const w = WORDS[wordIndex % WORDS.length];
+          const startMs = wordIndex * WORD_MS;
+          tokens.push({
+            kind: "word",
+            text: w.text,
+            startMs,
+            endMs: startMs + 200,
+            isFinal: true,
+            speaker: w.speaker,
+          });
+          if (w.last) tokens.push({ kind: "endpoint" });
+          wordIndex++;
+        }
+        const next = WORDS[wordIndex % WORDS.length];
+        tokens.push({
+          kind: "word",
+          text: next.text,
+          startMs: wordIndex * WORD_MS,
+          endMs: wordIndex * WORD_MS + 200,
+          isFinal: false,
+          speaker: next.speaker,
+        });
+        handlers.onTokens(tokens);
+      };
+
+      const stop = () => {
+        open = false;
+        this.live.delete(handlers);
+      };
+
+      return {
+        sendAudio(chunk) {
+          receivedMs += chunk.byteLength / 32;
+          // Reply after the send returns, as a real network would.
+          queueMicrotask(emit);
+        },
+        async finish() {
+          emit();
+          stop();
+        },
+        close: stop,
+      };
+    };
+  }
+}

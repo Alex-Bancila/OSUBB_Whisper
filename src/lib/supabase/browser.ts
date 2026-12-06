@@ -8,7 +8,12 @@ let client: SupabaseClient | null = null;
 
 export function browserSupabase(): SupabaseClient {
   client ??= createClient(supabaseUrl(), supabasePublishableKey(), {
-    auth: { flowType: "pkce", persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+    auth: {
+      flowType: "pkce",
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: true,
+    },
   });
   return client;
 }
