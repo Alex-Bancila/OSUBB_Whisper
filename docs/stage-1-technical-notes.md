@@ -27,15 +27,16 @@ The skeleton plus the parts of Stage 1 that need no vendor account (branch `feat
 | Reading long lists in pages of 1,000 rows (the API returns at most 1,000 rows per request), so a long Transcript loads in full | `src/lib/paging.ts`, `src/lib/data.ts` | Unit tests |
 | Unsaved local copies are tied to the person; signing out saves them first, or warns before removing them | `src/meeting/local-copy.ts`, `src/components/app-shell.tsx` | Unit tests; sign-out in the browser |
 | Sign-in errors in the address are shown only as our own fixed messages, never as the address's text | `src/lib/sign-in-errors.ts` | Unit tests; in the browser |
-| CI on GitHub: lint, types, unit tests, both builds, and the database tests on a local Supabase | `.github/workflows/ci.yml` | **Not run yet**: runs on the next push |
+| CI on GitHub: lint, types, unit tests, both builds, and the database tests on a local Supabase | `.github/workflows/ci.yml` | Runs on every pull request |
+| Google Doc Export: Drive token, folder picker (shared drives too), text uploaded and converted to a Doc, split into numbered parts above 900,000 characters, "Salvează în My Drive" if the folder refuses, then the delete prompt | `src/export/`, `src/app/sedinta/google-doc-export.tsx` | Unit tests for splitting and upload; **not run against Google**: needs the Cloud project |
 
 All pages are static files that render in the browser; only `/api/soniox-key` runs on the Worker. That keeps the Worker's CPU use low on the free plan.
 
 Checked in the browser on 2026-12-04 against local Supabase: an email not on the allow-list is refused at sign-up; sign-in by email link; creating a Meeting; live text from the simulated engine; Pause; reloading the tab during a Pause and resuming; End; a Correction that survives a reload; adding a Glossary term; adding someone to the allow-list. The real microphone could not be tested there (the preview browser blocks it).
 
-Not built yet: the Google Doc Export and its delete prompt (needs the Google Cloud project).
+The Google Doc Export is built but untested: its button stays disabled until the three `NEXT_PUBLIC_GOOGLE_` values are set at build time.
 
-**Meeting length.** The app sets no upper limit: a Meeting runs until someone presses Încheie, with a fresh Soniox stream before each 5-hour cap. The limits left are the laptop (the tab must stay open and visible), Soniox's price per hour, and, once built, the size of one Google Doc (to be checked when the Export is built). Whether to add a reminder for a forgotten Meeting is an open question for OSUBB.
+**Meeting length.** The app sets no upper limit: a Meeting runs until someone presses Încheie, with a fresh Soniox stream before each 5-hour cap. The limits left are the laptop (the tab must stay open and visible), Soniox's price per hour, and the size of one Google Doc (1.02 million characters, by Google's Drive help page; an 8-hour Meeting is roughly half that, and a longer one is split into numbered Docs). Whether to add a reminder for a forgotten Meeting is an open question for OSUBB.
 
 **Hidden tab.** A browser runs a hidden tab's timers only about once a second. Held audio after an outage is therefore paced by the clock, not by timer ticks, so it still catches up at three times real time. The simulated microphone does use a timer, so rehearse with the tab visible.
 
@@ -203,6 +204,7 @@ Sources: developers.google.com/drive and developers.google.com/workspace/drive/p
 - Picker for folders: `google.picker.DocsView` with `setIncludeFolders(true)`, `setSelectFolderEnabled(true)` and `setEnableDrives(true)` for shared drives. Build with `PickerBuilder` using `.setOAuthToken(token)`, `.setDeveloperKey(apiKey)` and `.setAppId(cloudProjectNumber)`.
 - Enable the "Google Picker API" in the Cloud project. The API key's website restriction must include the app's domain.
 - Create the Doc with a multipart upload to `POST https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true`, with metadata `{name, mimeType: 'application/vnd.google-apps.document', parents: [folderId]}` and a `text/plain` or `text/html` part of at most 5 MB.
+- Google's Picker sample says the API key's website restrictions must also include `https://docs.google.com/*`, or the picker reports an invalid developer key.
 - The documentation does not confirm that picking a folder under `drive.file` grants the right to create a file inside it. **Needs a live test.** If it does not, the fallbacks are to create the Doc in the user's Drive root and let them move it, or to request a broader scope.
 
 ## Status of the plan's "Verify first" list
