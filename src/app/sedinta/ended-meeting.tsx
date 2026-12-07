@@ -6,6 +6,7 @@ import { formatTranscriptTxt, speakerName } from "@/domain/export-txt";
 import { formatClock } from "@/domain/time";
 import type { Paragraph, TranscriptEntry } from "@/domain/transcript";
 import { correctParagraph, deleteMeeting, type Meeting } from "@/lib/data";
+import { GoogleDocExport } from "./google-doc-export";
 import { Notice } from "./live-meeting";
 import { EntryLine } from "./transcript-view";
 
@@ -21,12 +22,15 @@ export function EndedMeeting({
   const [problem, setProblem] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
-  const exportTxt = () => {
-    const text = formatTranscriptTxt({
+  const transcriptText = () =>
+    formatTranscriptTxt({
       title: meeting.title,
       startedAt: meeting.startedAt,
       entries,
     });
+
+  const exportTxt = () => {
+    const text = transcriptText();
     const url = URL.createObjectURL(
       new Blob([text], { type: "text/plain;charset=utf-8" }),
     );
@@ -55,6 +59,11 @@ export function EndedMeeting({
         <button className="btn btn-primary" onClick={exportTxt}>
           Exportă .txt
         </button>
+        <GoogleDocExport
+          title={meeting.title}
+          getText={transcriptText}
+          onDelete={() => void remove()}
+        />
         {confirmingDelete ? (
           <span className="ml-auto flex items-center gap-2 text-sm">
             Ștergi definitiv transcrierea din aplicație?
