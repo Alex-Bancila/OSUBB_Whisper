@@ -71,7 +71,7 @@ The Free plan pauses a project after about a week with little activity. The Work
 5. Back in **Supabase**: Authentication → Sign In / Providers → Google. Turn it on and paste the client ID and client secret. The secret goes only here.
 6. **Enable two APIs** (APIs & Services → Library): **Google Drive API** and **Google Picker API**.
 7. **API key for the folder picker** (APIs & Services → Credentials → Create credentials → API key), then restrict it:
-   - Application restrictions: Websites, with `https://<app>/*` and `http://localhost:3000/*`.
+   - Application restrictions: Websites, with `https://<app>/*`, `http://localhost:3000/*` and `https://docs.google.com/*` (Google's picker sample says the last one is required).
    - API restrictions: only Google Picker API.
 
    This key is sent to the browser by design; the restrictions are what protect it.
