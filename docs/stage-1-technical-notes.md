@@ -27,7 +27,8 @@ The skeleton plus the parts of Stage 1 that need no vendor account (branch `feat
 | Reading long lists in pages of 1,000 rows (the API returns at most 1,000 rows per request), so a long Transcript loads in full | `src/lib/paging.ts`, `src/lib/data.ts` | Unit tests |
 | Unsaved local copies are tied to the person; signing out saves them first, or warns before removing them | `src/meeting/local-copy.ts`, `src/components/app-shell.tsx` | Unit tests; sign-out in the browser |
 | Sign-in errors in the address are shown only as our own fixed messages, never as the address's text | `src/lib/sign-in-errors.ts` | Unit tests; in the browser |
-| CI on GitHub: lint, types, unit tests, both builds, and the database tests on a local Supabase | `.github/workflows/ci.yml` | **Not run yet**: runs on the next push |
+| CI on GitHub: lint, types, unit tests, both builds, and the database tests on a local Supabase | `.github/workflows/ci.yml` | Runs on every pull request |
+| Pilot comparison (work package 8), Admins only, at `/comparatie`: a hand-checked reference against each engine's text; word error rate with and without diacritics, substitutions, omissions and additions, names from the Glossary (and any typed in) got right, and each mistake listed with name errors first. Accepts our .txt Export as is. Nothing is saved | `src/pilot/compare.ts`, `src/app/comparatie/` | Unit tests; in the browser with sample text |
 
 All pages are static files that render in the browser; only `/api/soniox-key` runs on the Worker. That keeps the Worker's CPU use low on the free plan.
 
