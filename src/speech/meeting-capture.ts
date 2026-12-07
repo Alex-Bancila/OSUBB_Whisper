@@ -1,4 +1,8 @@
-import type { EngineToken, LiveTranscript, TranscriptEntry } from "@/domain/transcript";
+import type {
+  EngineToken,
+  LiveTranscript,
+  TranscriptEntry,
+} from "@/domain/transcript";
 import { decideRotation } from "./stream-rotation";
 
 // Runs the microphone-to-engine side of a Meeting on top of single engine
@@ -13,7 +17,8 @@ import { decideRotation } from "./stream-rotation";
 /** 16 kHz, 16-bit, mono PCM. */
 export const BYTES_PER_MS = 32;
 
-export type CaptureStatus = "connecting" | "listening" | "offline" | "paused" | "ended";
+export type CaptureStatus =
+  "connecting" | "listening" | "offline" | "paused" | "ended";
 
 export type EngineSession = {
   sendAudio(chunk: ArrayBuffer): void;
@@ -28,22 +33,34 @@ export type EngineSessionHandlers = {
   onLost(error: Error): void;
 };
 
-export type OpenEngineSession = (handlers: EngineSessionHandlers) => Promise<EngineSession>;
+export type OpenEngineSession = (
+  handlers: EngineSessionHandlers,
+) => Promise<EngineSession>;
 
 type Options = {
   transcript: LiveTranscript;
   openSession: OpenEngineSession;
   onEntriesChanged: (entries: TranscriptEntry[]) => void;
   onStatus?: (status: CaptureStatus) => void;
-  rotation?: (input: { audioElapsedMs: number; atEndpoint: boolean }) => "continue" | "rotate";
+  /** Why the last attempt to open a stream failed, for the status line. */
+  onConnectError?: (error: unknown) => void;
+  rotation?: (input: {
+    audioElapsedMs: number;
+    atEndpoint: boolean;
+  }) => "continue" | "rotate";
   /** How much faster than real time held audio is sent. Not yet verified against Soniox. */
   backlogSpeed?: number;
   retryDelaysMs?: number[];
   finishTimeoutMs?: number;
   sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
 };
 
 type AudioItem = { chunk: ArrayBuffer; capturedAt: number };
+
+/** Held audio sent at once when a stream opens, before pacing starts. */
+const DRAIN_BURST_MS = 1_000;
+const DRAIN_TICK_MS = 100;
 
 /** Sent audio kept for resending after a lost stream. */
 const HISTORY_LIMIT_MS = 120_000;
@@ -55,11 +72,13 @@ export class MeetingCapture {
   private readonly openSession: OpenEngineSession;
   private readonly onEntriesChanged: (entries: TranscriptEntry[]) => void;
   private readonly onStatus?: (status: CaptureStatus) => void;
+  private readonly onConnectError?: (error: unknown) => void;
   private readonly rotation: NonNullable<Options["rotation"]>;
   private readonly backlogSpeed: number;
   private readonly retryDelaysMs: number[];
   private readonly finishTimeoutMs: number;
   private readonly sleep: (ms: number) => Promise<void>;
+  private readonly now: () => number;
 
   private currentStatus: CaptureStatus | null = null;
   private session: EngineSession | null = null;
@@ -83,11 +102,17 @@ export class MeetingCapture {
     this.openSession = options.openSession;
     this.onEntriesChanged = options.onEntriesChanged;
     this.onStatus = options.onStatus;
+    this.onConnectError = options.onConnectError;
     this.rotation = options.rotation ?? decideRotation;
     this.backlogSpeed = options.backlogSpeed ?? 3;
-    this.retryDelaysMs = options.retryDelaysMs ?? [1_000, 2_000, 5_000, 10_000, 30_000];
+    this.retryDelaysMs = options.retryDelaysMs ?? [
+      1_000, 2_000, 5_000, 10_000, 30_000,
+    ];
     this.finishTimeoutMs = options.finishTimeoutMs ?? 10_000;
-    this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.sleep =
+      options.sleep ??
+      ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.now = options.now ?? (() => Date.now());
   }
 
   get status(): CaptureStatus | null {
@@ -107,7 +132,12 @@ export class MeetingCapture {
   pushAudio(chunk: ArrayBuffer, capturedAt: number): void {
     if (this.paused || this.closing) return;
     const item = { chunk, capturedAt };
-    if (this.session && !this.suspended && !this.draining && this.queue.length === 0) {
+    if (
+      this.session &&
+      !this.suspended &&
+      !this.draining &&
+      this.queue.length === 0
+    ) {
       this.send(item);
     } else {
       this.queue.push(item);
@@ -145,7 +175,12 @@ export class MeetingCapture {
       // Audio that never reached the engine: no text exists for it.
       const first = this.queue[0];
       const last = this.queue[this.queue.length - 1];
-      this.emit(this.transcript.addGap(first.capturedAt, last.capturedAt + durationMs(last.chunk)));
+      this.emit(
+        this.transcript.addGap(
+          first.capturedAt,
+          last.capturedAt + durationMs(last.chunk),
+        ),
+      );
       this.queue = [];
     }
     if (this.paused) this.emit(this.transcript.resume(at));
@@ -160,8 +195,9 @@ export class MeetingCapture {
     let session: EngineSession;
     try {
       session = await this.openSession(this.handlersFor(gen));
-    } catch {
+    } catch (error) {
       if (gen === this.generation && !this.paused && !this.closing) {
+        this.onConnectError?.(error);
         this.setStatus("offline");
         this.scheduleRetry();
       }
@@ -190,7 +226,10 @@ export class MeetingCapture {
         if (gen !== this.generation || !this.streamBegun) return;
         const changed = this.transcript.applyEngineTokens(tokens);
         for (const e of changed) {
-          if (e.kind === "paragraph" && (this.lastFinalAt === null || e.endedAt > this.lastFinalAt)) {
+          if (
+            e.kind === "paragraph" &&
+            (this.lastFinalAt === null || e.endedAt > this.lastFinalAt)
+          ) {
             this.lastFinalAt = e.endedAt;
           }
         }
@@ -212,7 +251,10 @@ export class MeetingCapture {
     // last final word is not resent, so at most one chunk's worth (about 100 ms)
     // right after that word can be missed, rather than repeating the word.
     const cutoff = this.lastFinalAt;
-    const resend = cutoff === null ? this.history : this.history.filter((i) => i.capturedAt >= cutoff);
+    const resend =
+      cutoff === null
+        ? this.history
+        : this.history.filter((i) => i.capturedAt >= cutoff);
     this.queue = [...resend, ...this.queue];
     this.history = [];
     this.historyMs = 0;
@@ -222,14 +264,28 @@ export class MeetingCapture {
     this.scheduleRetry();
   }
 
+  /**
+   * Sends held audio at `backlogSpeed` times real time. The pace is worked out
+   * from the clock, not from the number of timer ticks, because a hidden tab
+   * may run timers only once a second; the backlog must still catch up.
+   */
   private async drain(gen: number): Promise<void> {
     if (this.draining) return;
     this.draining = true;
+    const live = () =>
+      gen === this.generation && this.session !== null && !this.suspended;
     try {
-      while (gen === this.generation && this.session && !this.suspended && this.queue.length > 0) {
-        const item = this.queue.shift()!;
-        this.send(item);
-        if (this.queue.length > 0) await this.sleep(durationMs(item.chunk) / this.backlogSpeed);
+      const startedAt = this.now();
+      let sentMs = 0;
+      while (live() && this.queue.length > 0) {
+        const allowedMs =
+          DRAIN_BURST_MS + (this.now() - startedAt) * this.backlogSpeed;
+        while (live() && this.queue.length > 0 && sentMs < allowedMs) {
+          const item = this.queue.shift()!;
+          this.send(item);
+          sentMs += durationMs(item.chunk);
+        }
+        if (live() && this.queue.length > 0) await this.sleep(DRAIN_TICK_MS);
       }
     } finally {
       this.draining = false;
@@ -247,7 +303,10 @@ export class MeetingCapture {
     this.audioSentMs += ms;
     this.history.push(item);
     this.historyMs += ms;
-    while (this.history.length > 1 && this.historyMs - durationMs(this.history[0].chunk) >= HISTORY_LIMIT_MS) {
+    while (
+      this.history.length > 1 &&
+      this.historyMs - durationMs(this.history[0].chunk) >= HISTORY_LIMIT_MS
+    ) {
       this.historyMs -= durationMs(this.history.shift()!.chunk);
     }
     this.checkRotation(false);
@@ -255,7 +314,11 @@ export class MeetingCapture {
 
   private checkRotation(atEndpoint: boolean): void {
     if (!this.session || this.suspended || this.paused || this.closing) return;
-    if (this.rotation({ audioElapsedMs: this.audioSentMs, atEndpoint }) === "rotate") void this.rotate();
+    if (
+      this.rotation({ audioElapsedMs: this.audioSentMs, atEndpoint }) ===
+      "rotate"
+    )
+      void this.rotate();
   }
 
   private async rotate(): Promise<void> {
@@ -288,7 +351,10 @@ export class MeetingCapture {
 
   private scheduleRetry(): void {
     this.clearRetry();
-    const delay = this.retryDelaysMs[Math.min(this.retryCount, this.retryDelaysMs.length - 1)];
+    const delay =
+      this.retryDelaysMs[
+        Math.min(this.retryCount, this.retryDelaysMs.length - 1)
+      ];
     this.retryCount++;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;

@@ -2,7 +2,7 @@
 
 A web app that writes down an OSUBB meeting in Romanian as it happens, keeps only the text, and hands it over as a text file or a Google Doc.
 
-**Status:** the core (Transcript model, .txt Export, speech-engine capture, temporary-key route, database with access rules) is built and unit-tested. The pages are not built yet, and nothing has run against real Soniox, Supabase or Cloudflare accounts. See [the technical notes](docs/stage-1-technical-notes.md#what-exists-in-the-repository).
+**Status:** Stage 1 is built except the Google Doc Export: sign-in, Meetings with Pause and End, live text, Corrections, .txt Export, Glossary and allow-list. It has run only on local Supabase with a simulated speech engine; nothing has run against real Soniox, Supabase, Google or Cloudflare accounts. See [the technical notes](docs/stage-1-technical-notes.md#what-exists-in-the-repository).
 
 ## Read first
 
@@ -43,6 +43,13 @@ insert into public.allowed_users (email, is_admin) values ('someone@osubb.ro', t
 ```
 
 Then, under Authentication → Hooks, enable the Before User Created hook with the Postgres function `private.hook_before_user_created`, so nobody outside the list can create an account.
+
+### Trying it locally
+
+1. `npx supabase start`, then copy its API URL and publishable key into `.env.local` (see `.env.example`).
+2. `npm run dev` and open http://localhost:3000.
+3. Sign in with the development-only email link as `admin@example.org` (the seed makes it an Admin). The email arrives in Mailpit at http://127.0.0.1:55434.
+4. Add `&test=1` to a Meeting's address to use a simulated microphone and speech engine. The test panel can cut the simulated network, switch streams after a few minutes, or play an audio file instead of the microphone. `&test=soniox` keeps the real engine (it needs `SONIOX_API_KEY` in `.env.local`) with the same panel.
 
 Before `npm run preview`, copy `.dev.vars.example` to `.dev.vars`. For local development, copy `.env.example` to `.env.local` and fill it in.
 

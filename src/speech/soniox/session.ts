@@ -1,5 +1,8 @@
 import { SonioxClient } from "@soniox/client";
-import type { EngineSessionHandlers, OpenEngineSession } from "../meeting-capture";
+import type {
+  EngineSessionHandlers,
+  OpenEngineSession,
+} from "../meeting-capture";
 import type { SonioxStartMessage } from "./config";
 import { mapSonioxTokens } from "./messages";
 
@@ -16,7 +19,10 @@ type Options = {
   getConfig: () => SonioxStartMessage;
 };
 
-export function sonioxSessionOpener({ getTemporaryKey, getConfig }: Options): OpenEngineSession {
+export function sonioxSessionOpener({
+  getTemporaryKey,
+  getConfig,
+}: Options): OpenEngineSession {
   return async (handlers: EngineSessionHandlers) => {
     const apiKey = await getTemporaryKey();
     const client = new SonioxClient({ config: { api_key: apiKey } });
@@ -25,7 +31,9 @@ export function sonioxSessionOpener({ getTemporaryKey, getConfig }: Options): Op
     // Endpoints come as their own event; drop any <end> token from results so
     // each endpoint is counted once.
     session.on("result", (result) => {
-      const tokens = mapSonioxTokens(result.tokens).filter((t) => t.kind === "word");
+      const tokens = mapSonioxTokens(result.tokens).filter(
+        (t) => t.kind === "word",
+      );
       if (tokens.length > 0) handlers.onTokens(tokens);
     });
     session.on("endpoint", () => handlers.onTokens([{ kind: "endpoint" }]));
