@@ -145,9 +145,14 @@ function Header({ viewer }: { viewer: Viewer }) {
           Glosar
         </Link>
         {viewer.isAdmin && (
-          <Link href="/acces" className="link">
-            Acces
-          </Link>
+          <>
+            <Link href="/acces" className="link">
+              Acces
+            </Link>
+            <Link href="/comparatie" className="link">
+              Comparație
+            </Link>
+          </>
         )}
         <span className="ml-auto text-zinc-600 dark:text-zinc-400">
           {viewer.email}
