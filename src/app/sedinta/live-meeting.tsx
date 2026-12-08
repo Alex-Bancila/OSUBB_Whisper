@@ -13,6 +13,7 @@ import {
   type TestSettings,
 } from "@/meeting/use-recorder";
 import { SimulatedNetwork } from "@/speech/simulated";
+import { ForgottenMeetingReminder } from "./forgotten-reminder";
 import { TranscriptView } from "./transcript-view";
 
 const SILENCE_WARNING_MS = 60_000;
@@ -38,6 +39,13 @@ export function LiveMeeting({
   const [network] = useState(() => new SimulatedNetwork());
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [rotateMinutes, setRotateMinutes] = useState("");
+  const [reminderMinutes, setReminderMinutes] = useState("");
+  const reminderLimits = useMemo(() => {
+    const ms = Number(reminderMinutes) * 60_000;
+    return testMode && ms > 0
+      ? { quietMs: ms, longMs: ms, snoozeMs: ms }
+      : undefined;
+  }, [testMode, reminderMinutes]);
   const test = useMemo<TestSettings | undefined>(
     () =>
       testMode
@@ -112,6 +120,18 @@ export function LiveMeeting({
             onAudioFile={setAudioFile}
             rotateMinutes={rotateMinutes}
             onRotateMinutes={setRotateMinutes}
+            reminderMinutes={reminderMinutes}
+            onReminderMinutes={setReminderMinutes}
+          />
+        )}
+        {state.phase === "running" && (
+          <ForgottenMeetingReminder
+            startedAt={meeting.startedAt}
+            listening={!paused}
+            entries={state.entries}
+            provisional={state.provisional}
+            limits={reminderLimits}
+            onEnd={() => setConfirmingEnd(true)}
           />
         )}
         {state.inputEnded && (
@@ -281,6 +301,8 @@ function TestPanel({
   onAudioFile,
   rotateMinutes,
   onRotateMinutes,
+  reminderMinutes,
+  onReminderMinutes,
 }: {
   mode: "1" | "soniox";
   running: boolean;
@@ -289,6 +311,8 @@ function TestPanel({
   onAudioFile: (file: File | null) => void;
   rotateMinutes: string;
   onRotateMinutes: (value: string) => void;
+  reminderMinutes: string;
+  onReminderMinutes: (value: string) => void;
 }) {
   const [cutUntil, setCutUntil] = useState(0);
   const [now, setNow] = useState(0);
@@ -336,6 +360,18 @@ function TestPanel({
             placeholder="280"
             value={rotateMinutes}
             onChange={(e) => onRotateMinutes(e.target.value)}
+          />
+          min
+        </label>
+        <label className="flex items-center gap-2">
+          Memento „ședința mai rulează” după
+          <input
+            className="input w-20"
+            type="number"
+            min={1}
+            placeholder="30"
+            value={reminderMinutes}
+            onChange={(e) => onReminderMinutes(e.target.value)}
           />
           min
         </label>
