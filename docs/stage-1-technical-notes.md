@@ -27,6 +27,7 @@ The skeleton plus the parts of Stage 1 that need no vendor account (branch `feat
 | Reading long lists in pages of 1,000 rows (the API returns at most 1,000 rows per request), so a long Transcript loads in full | `src/lib/paging.ts`, `src/lib/data.ts` | Unit tests |
 | Unsaved local copies are tied to the person; signing out saves them first, or warns before removing them | `src/meeting/local-copy.ts`, `src/components/app-shell.tsx` | Unit tests; sign-out in the browser |
 | Sign-in errors in the address are shown only as our own fixed messages, never as the address's text | `src/lib/sign-in-errors.ts` | Unit tests; in the browser |
+| Reminder for a forgotten Meeting: 30 minutes without words, or a 10-hour Meeting; warning, beeps, tab title; never ends the Meeting | `src/meeting/reminder.ts`, `src/app/sedinta/forgotten-reminder.tsx` | Unit tests; in the browser with the simulated engine and 1-minute limits (both reasons, Continuă, Încheie) |
 | CI on GitHub: lint, types, unit tests, both builds, and the database tests on a local Supabase | `.github/workflows/ci.yml` | **Not run yet**: runs on the next push |
 
 All pages are static files that render in the browser; only `/api/soniox-key` runs on the Worker. That keeps the Worker's CPU use low on the free plan.
@@ -35,7 +36,9 @@ Checked in the browser on 2026-12-04 against local Supabase: an email not on the
 
 Not built yet: the Google Doc Export and its delete prompt (needs the Google Cloud project).
 
-**Meeting length.** The app sets no upper limit: a Meeting runs until someone presses Încheie, with a fresh Soniox stream before each 5-hour cap. The limits left are the laptop (the tab must stay open and visible), Soniox's price per hour, and, once built, the size of one Google Doc (to be checked when the Export is built). Whether to add a reminder for a forgotten Meeting is an open question for OSUBB.
+**Meeting length.** The app sets no upper limit: a Meeting runs until someone presses Încheie, with a fresh Soniox stream before each 5-hour cap. The limits left are the laptop (the tab must stay open and visible), Soniox's price per hour, and, once built, the size of one Google Doc (to be checked when the Export is built).
+
+**Reminder for a forgotten Meeting** (decided 2026-12-08). The Meeting screen warns "Ședința mai rulează. O închei?" with three short beeps and a ⚠ in the tab title when nothing has been transcribed for 30 minutes while listening (time in a Pause does not count), or once the Meeting is 10 hours old, then again every 2 hours. Continuă hides it until the next limit; Încheie opens the usual confirmation. It never ends a Meeting by itself. The limits are in `src/meeting/reminder.ts`; rehearsals can shorten them with `?test=1`.
 
 **Hidden tab.** A browser runs a hidden tab's timers only about once a second. Held audio after an outage is therefore paced by the clock, not by timer ticks, so it still catches up at three times real time. The simulated microphone does use a timer, so rehearse with the tab visible.
 
