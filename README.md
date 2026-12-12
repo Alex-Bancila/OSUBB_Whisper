@@ -34,6 +34,10 @@ Requires Node.js 22 or later.
 | `npx supabase db reset` | Rebuild the local database from the migrations and `supabase/seed.sql` |
 | `npx supabase test db` | Database access tests (pgTAP) |
 
+### Setting up the accounts
+
+The step-by-step guide for Supabase, Google Cloud, Cloudflare and Soniox, and which values to send the developer, is in [docs/account-setup.md](docs/account-setup.md).
+
 ### First Admin and sign-up rule
 
 Only emails in `allowed_users` can use the app. On a new Supabase project, add the first Admin in the SQL editor:
