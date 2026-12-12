@@ -2,7 +2,7 @@
 
 A web app that writes down an OSUBB meeting in Romanian as it happens, keeps only the text, and hands it over as a text file or a Google Doc.
 
-**Status:** Stage 1 is built except the Google Doc Export: sign-in, Meetings with Pause and End, live text, Corrections, .txt Export, Glossary and allow-list. It has run only on local Supabase with a simulated speech engine; nothing has run against real Soniox, Supabase, Google or Cloudflare accounts. See [the technical notes](docs/stage-1-technical-notes.md#what-exists-in-the-repository).
+**Status:** Stage 1 is built: sign-in, Meetings with Pause and End, live text, Corrections, .txt and Google Doc Export, Glossary and allow-list. It has run only on local Supabase with a simulated speech engine; nothing has run against real Soniox, Supabase, Google or Cloudflare accounts. See [the technical notes](docs/stage-1-technical-notes.md#what-exists-in-the-repository).
 
 ## Read first
 
@@ -33,6 +33,10 @@ Requires Node.js 22 or later.
 | `npx supabase start` | Local Supabase in Docker (API on port 55431, Studio on 55433) |
 | `npx supabase db reset` | Rebuild the local database from the migrations and `supabase/seed.sql` |
 | `npx supabase test db` | Database access tests (pgTAP) |
+
+### Setting up the accounts
+
+The step-by-step guide for Supabase, Google Cloud, Cloudflare and Soniox, and which values to send the developer, is in [docs/account-setup.md](docs/account-setup.md).
 
 ### First Admin and sign-up rule
 
